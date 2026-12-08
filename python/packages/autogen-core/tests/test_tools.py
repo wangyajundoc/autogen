@@ -5,7 +5,7 @@ from typing import Annotated, List
 
 import pytest
 from autogen_core import CancellationToken
-from autogen_core._function_utils import get_typed_signature
+from autogen_core._function_utils import get_function_schema, get_typed_signature
 from autogen_core.tools import BaseTool, FunctionTool
 from autogen_core.tools._base import ToolSchema
 from pydantic import BaseModel, Field, ValidationError, model_serializer
@@ -308,6 +308,30 @@ def test_get_typed_signature_param_annotated() -> None:
     assert isinstance(sig, inspect.Signature)
     assert len(sig.parameters) == 1
     assert sig.parameters["arg"].annotation == Annotated[str, "An arg"]
+
+
+def test_get_function_schema_unannotated_required_param_raises_type_error() -> None:
+    def unannotated(a: int, b):  # type: ignore[no-untyped-def]
+        return a
+
+    sig = get_typed_signature(unannotated)
+    assert sig.parameters["a"].annotation is int
+    assert sig.parameters["b"].annotation is inspect.Signature.empty
+
+    with pytest.raises(
+        TypeError,
+        match="All parameters of the function 'unannotated' without default values must be annotated.*'b'",
+    ):
+        get_function_schema(unannotated, description="test unannotated parameter")
+
+
+def test_get_function_schema_unannotated_default_param_succeeds() -> None:
+    def with_unannotated_default(a: int, b=2) -> int:  # type: ignore[no-untyped-def]
+        return a
+
+    schema = get_function_schema(with_unannotated_default, description="test default unannotated")
+    assert schema["function"]["parameters"]["required"] == ["a"]
+    assert "a" in schema["function"]["parameters"]["properties"]
 
 
 def test_func_tool() -> None:
